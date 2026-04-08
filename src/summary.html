@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Market Particle Flow - Summary</title>
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""
+    >
+    <style>
+        :root {
+            --bg-a: #02040a;
+            --bg-b: #071629;
+            --ink: #f4fbff;
+            --muted: #9fb9c6;
+            --cyan: #5be7ff;
+            --lime: #8af47b;
+            --amber: #ffc857;
+            --rose: #ff6b8f;
+            --violet: #ba8cff;
+            --panel: rgba(4, 20, 34, 0.72);
+            --border: rgba(91, 231, 255, 0.2);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            min-height: 100vh;
+            overflow: hidden;
+            display: grid;
+            place-items: center;
+            font-family: "Avenir Next Condensed", "Arial Narrow", "Trebuchet MS", sans-serif;
+            color: var(--ink);
+            background:
+                radial-gradient(circle at 20% 20%, rgba(91, 231, 255, 0.16), transparent 30%),
+                radial-gradient(circle at 80% 18%, rgba(138, 244, 123, 0.12), transparent 24%),
+                linear-gradient(-35deg, var(--bg-a), var(--bg-b), #08101f, var(--bg-a));
+            background-size: 100% 100%, 100% 100%, 250% 250%;
+            animation: gradientMove 8s ease infinite;
+        }
+
+        body::before,
+        body::after {
+            content: "";
+            position: fixed;
+            inset: -10%;
+            pointer-events: none;
+        }
+
+        body::before {
+            background-image:
+                linear-gradient(rgba(91, 231, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(91, 231, 255, 0.05) 1px, transparent 1px);
+            background-size: 34px 34px;
+            mask-image: radial-gradient(circle at center, black 50%, transparent 85%);
+        }
+
+        body::after {
+            background:
+                radial-gradient(circle at 40% 45%, rgba(255, 255, 255, 0.18) 0 1px, transparent 1.2px),
+                radial-gradient(circle at 60% 70%, rgba(255, 255, 255, 0.14) 0 1px, transparent 1.3px),
+                radial-gradient(circle at 20% 80%, rgba(255, 255, 255, 0.12) 0 1px, transparent 1.2px);
+            background-size: 160px 160px, 220px 220px, 280px 280px;
+            animation: twinkle 3s ease-in-out infinite alternate;
+            opacity: 0.8;
+        }
+
+        .frame {
+            width: min(92vw, 430px);
+            aspect-ratio: 9 / 16;
+            border-radius: 28px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: linear-gradient(180deg, rgba(6, 22, 36, 0.72), rgba(4, 10, 18, 0.86));
+            backdrop-filter: blur(16px);
+            box-shadow: 0 24px 90px rgba(0, 0, 0, 0.55);
+            padding: 26px 24px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .frame::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(circle at 18% 22%, rgba(91, 231, 255, 0.18), transparent 22%),
+                radial-gradient(circle at 85% 80%, rgba(255, 200, 87, 0.14), transparent 26%);
+            pointer-events: none;
+        }
+
+        h1 {
+            font-size: 2.2rem;
+            line-height: 0.95;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--ink);
+            text-shadow: 0 0 18px rgba(91, 231, 255, 0.38);
+            position: relative;
+            z-index: 1;
+        }
+
+        .kicker {
+            margin-top: 8px;
+            color: var(--cyan);
+            font-size: 0.8rem;
+            letter-spacing: 0.3em;
+            text-transform: uppercase;
+            position: relative;
+            z-index: 1;
+        }
+
+        .map-card,
+        .description,
+        .prompt-box,
+        .source {
+            opacity: 0;
+            transform: translateY(16px);
+            animation: fadeSlide 0.5s ease forwards;
+        }
+
+        .map-card {
+            animation-delay: 1s;
+            margin-top: 22px;
+            height: 242px;
+            border-radius: 22px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+            position: relative;
+            background: rgba(5, 18, 30, 0.82);
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+        }
+
+        #summaryMap,
+        #summaryOverlay {
+            position: absolute;
+            inset: 0;
+        }
+
+        #summaryMap {
+            filter: saturate(0.88) brightness(0.9);
+        }
+
+        #summaryOverlay {
+            z-index: 400;
+            pointer-events: none;
+            overflow: visible;
+        }
+
+        .map-card::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(circle at 56% 44%, rgba(91, 231, 255, 0.1), transparent 28%),
+                linear-gradient(180deg, rgba(2, 6, 10, 0.02), rgba(2, 6, 10, 0.28));
+            pointer-events: none;
+            z-index: 450;
+        }
+
+        .map-badge {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            z-index: 500;
+            padding: 8px 10px;
+            border-radius: 12px;
+            background: rgba(3, 15, 25, 0.78);
+            border: 1px solid rgba(91, 231, 255, 0.16);
+            box-shadow: 0 10px 22px rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(10px);
+        }
+
+        .map-badge .date {
+            display: block;
+            color: var(--ink);
+            font-size: 1rem;
+            letter-spacing: 0.08em;
+        }
+
+        .map-badge .sub {
+            display: block;
+            margin-top: 3px;
+            color: rgba(206, 222, 231, 0.72);
+            font-size: 0.68rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+        }
+
+        .summary-attribution {
+            position: absolute;
+            right: 10px;
+            bottom: 8px;
+            z-index: 500;
+            padding: 4px 6px;
+            border-radius: 999px;
+            background: rgba(3, 9, 15, 0.52);
+            color: rgba(215, 229, 238, 0.62);
+            font-size: 0.58rem;
+            line-height: 1;
+        }
+
+        .summary-attribution a {
+            color: inherit;
+            text-decoration: none;
+        }
+
+        .description {
+            animation-delay: 1.2s;
+            margin-top: 14px;
+            color: var(--muted);
+            font-size: 1rem;
+            line-height: 1.55;
+        }
+
+        .prompt-box {
+            animation-delay: 2s;
+            margin-top: 18px;
+            padding: 18px 18px 16px;
+            border-radius: 18px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+        }
+
+        .prompt-box h2 {
+            margin-bottom: 10px;
+            color: var(--cyan);
+            font-size: 0.88rem;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+        }
+
+        .prompt-line {
+            overflow: hidden;
+            white-space: nowrap;
+            width: 0;
+            border-right: 2px solid var(--cyan);
+            color: #eef8ff;
+            font-size: 0.92rem;
+            line-height: 1.7;
+            margin-top: 6px;
+            animation: typing 0.9s steps(40, end) forwards;
+        }
+
+        .prompt-line:nth-of-type(1) {
+            animation-delay: 3s;
+        }
+
+        .prompt-line:nth-of-type(2) {
+            animation-delay: 4s;
+        }
+
+        .prompt-line:nth-of-type(3) {
+            animation-delay: 5s;
+        }
+
+        .source {
+            animation-delay: 5s;
+            margin-top: 12px;
+            color: rgba(206, 222, 231, 0.56);
+            font-size: 0.72rem;
+        }
+
+        .flow-halo {
+            fill: none;
+            stroke: rgba(123, 220, 255, 0.08);
+            stroke-linecap: round;
+        }
+
+        .flow-core {
+            fill: none;
+            stroke: rgba(123, 220, 255, 0.86);
+            stroke-linecap: round;
+            stroke-dasharray: 11 9;
+            filter: drop-shadow(0 0 8px rgba(123, 220, 255, 0.45));
+            animation: dash 1.05s linear infinite;
+        }
+
+        .hub-pulse {
+            fill: none;
+            stroke: rgba(91, 231, 255, 0.35);
+            stroke-width: 1.4;
+            transform-origin: center;
+            animation: pulse 2.3s ease-out infinite;
+        }
+
+        .hub-pulse.alt {
+            stroke: rgba(255, 200, 87, 0.28);
+            animation-delay: 0.8s;
+        }
+
+        .hub-point {
+            stroke: rgba(255, 255, 255, 0.94);
+            stroke-width: 1.2;
+            filter: drop-shadow(0 0 8px currentColor);
+        }
+
+        .hub-label {
+            fill: rgba(244, 251, 255, 0.96);
+            font-size: 13px;
+            font-weight: 600;
+            paint-order: stroke;
+            stroke: rgba(0, 0, 0, 0.76);
+            stroke-width: 4px;
+            stroke-linejoin: round;
+        }
+
+        .particle {
+            fill: currentColor;
+            filter: drop-shadow(0 0 10px currentColor);
+        }
+
+        @keyframes gradientMove {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        @keyframes fadeSlide {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes typing {
+            from { width: 0; }
+            to { width: 100%; }
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.72; transform: scale(0.72); }
+            100% { opacity: 0; transform: scale(1.85); }
+        }
+
+        @keyframes dash {
+            to { stroke-dashoffset: -20; }
+        }
+
+        @keyframes twinkle {
+            from { opacity: 0.35; }
+            to { opacity: 0.9; }
+        }
+    </style>
+</head>
+<body>
+    <div class="frame">
+        <h1>Job Market<br>Particle Flow</h1>
+        <div class="kicker">Talent Gravity Map</div>
+
+        <div class="map-card">
+            <div id="summaryMap" aria-hidden="true"></div>
+            <svg id="summaryOverlay" aria-hidden="true"></svg>
+            <div class="map-badge">
+                <span class="date">2025.04</span>
+                <span class="sub">Tokyo + Silicon Valley Peak</span>
+            </div>
+            <div class="summary-attribution">
+                © <a href="https://stadiamaps.com/" target="_blank" rel="noreferrer">Stadia</a> ·
+                © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OSM</a>
+            </div>
+        </div>
+
+        <p class="description">実地図の上で、国内集中と海外流出の主線だけを抜き出した要約ビュー。東京とシリコンバレーが引力の中心として見える。</p>
+
+        <div class="prompt-box">
+            <h2>プロンプト(要約)</h2>
+            <div class="prompt-line">実地図の上に主要ハブと幹線フローを重ねる</div>
+            <div class="prompt-line">業界差は粒子色で見せ、線色は中立に保つ</div>
+            <div class="prompt-line">東京集中と海外流出を一目で理解できる構図にする</div>
+            <div class="source">Data: Synthetic demo dataset for visualization design</div>
+        </div>
+    </div>
+
+    <script
+        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""
+    ></script>
+    <script>
+        const HUBS = [
+            { id: "silicon-valley", name: "Silicon Valley", lat: 37.3875, lng: -122.0575, color: "#5be7ff", radius: 7.8, labelDx: -122, labelDy: 4, showLabel: true },
+            { id: "tokyo", name: "Tokyo", lat: 35.6762, lng: 139.6503, color: "#ffc857", radius: 7, labelDx: 10, labelDy: -8, showLabel: true },
+            { id: "osaka", name: "Osaka", lat: 34.6937, lng: 135.5023, color: "#8af47b", radius: 4.4, labelDx: 12, labelDy: 18, showLabel: false },
+            { id: "fukuoka", name: "Fukuoka", lat: 33.5902, lng: 130.4017, color: "#5be7ff", radius: 4, labelDx: 12, labelDy: 30, showLabel: false },
+            { id: "singapore", name: "Singapore", lat: 1.3521, lng: 103.8198, color: "#ba8cff", radius: 5.6, labelDx: 10, labelDy: 16, showLabel: true },
+            { id: "dhaka", name: "Dhaka", lat: 23.8103, lng: 90.4125, color: "#ff6b8f", radius: 5, labelDx: -38, labelDy: 6, showLabel: false }
+        ];
+
+        const FLOWS = [
+            { from: "fukuoka", to: "tokyo", volume: 1.05, particleColor: "#5be7ff", duration: "2.5s", delay: "0s" },
+            { from: "osaka", to: "tokyo", volume: 0.92, particleColor: "#8af47b", duration: "2.9s", delay: "0.8s" },
+            { from: "tokyo", to: "silicon-valley", volume: 1.22, particleColor: "#ffc857", duration: "3.2s", delay: "0.5s" },
+            { from: "dhaka", to: "singapore", volume: 0.9, particleColor: "#ff6b8f", duration: "3s", delay: "1.2s" },
+            { from: "singapore", to: "tokyo", volume: 0.86, particleColor: "#ba8cff", duration: "2.8s", delay: "1.7s" }
+        ];
+
+        const mapElement = document.getElementById("summaryMap");
+        const overlay = document.getElementById("summaryOverlay");
+        let map;
+
+        function wrapX(x, width, target) {
+            const candidates = [x - width, x, x + width];
+            return candidates.reduce((best, candidate) =>
+                Math.abs(candidate - target) < Math.abs(best - target) ? candidate : best
+            );
+        }
+
+        function getPoint(hub, targetX) {
+            const point = map.latLngToContainerPoint([hub.lat, hub.lng]);
+            const worldBounds = map.getPixelWorldBounds();
+            const worldWidth = worldBounds ? worldBounds.getSize().x : overlay.clientWidth;
+            return {
+                x: wrapX(point.x, worldWidth, targetX ?? overlay.clientWidth * 0.58),
+                y: point.y
+            };
+        }
+
+        function buildCurve(fromHub, toHub) {
+            const start = getPoint(fromHub);
+            const end = getPoint(toHub, start.x);
+            const dx = end.x - start.x;
+            const dy = end.y - start.y;
+            const distance = Math.hypot(dx, dy);
+            const normal = distance === 0 ? { x: 0, y: -1 } : { x: -dy / distance, y: dx / distance };
+            const bend = Math.max(26, Math.min(86, distance * 0.18)) * (dx >= 0 ? -1 : 1);
+            const control = {
+                x: start.x + dx * 0.5 + normal.x * bend,
+                y: start.y + dy * 0.5 + normal.y * bend - Math.abs(dy) * 0.06
+            };
+            return { start, control, end };
+        }
+
+        function curvePath(curve) {
+            return `M ${curve.start.x} ${curve.start.y} Q ${curve.control.x} ${curve.control.y} ${curve.end.x} ${curve.end.y}`;
+        }
+
+        function renderSummary() {
+            const width = overlay.clientWidth;
+            const height = overlay.clientHeight;
+            overlay.setAttribute("viewBox", `0 0 ${width} ${height}`);
+            overlay.innerHTML = "";
+
+            const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+            overlay.appendChild(defs);
+
+            FLOWS.forEach((flow, index) => {
+                const fromHub = HUBS.find((hub) => hub.id === flow.from);
+                const toHub = HUBS.find((hub) => hub.id === flow.to);
+                const curve = buildCurve(fromHub, toHub);
+                const pathData = curvePath(curve);
+                const pathId = `summary-flow-${index}`;
+
+                const halo = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                halo.setAttribute("d", pathData);
+                halo.setAttribute("class", "flow-halo");
+                halo.setAttribute("stroke-width", String(16 * flow.volume));
+                overlay.appendChild(halo);
+
+                const core = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                core.setAttribute("id", pathId);
+                core.setAttribute("d", pathData);
+                core.setAttribute("class", "flow-core");
+                core.setAttribute("stroke-width", String(2.2 + flow.volume * 1.4));
+                overlay.appendChild(core);
+
+                const particle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                particle.setAttribute("class", "particle");
+                particle.setAttribute("r", flow.from === "tokyo" ? "3.2" : "2.8");
+                particle.setAttribute("style", `color:${flow.particleColor};`);
+                const animateMotion = document.createElementNS("http://www.w3.org/2000/svg", "animateMotion");
+                animateMotion.setAttribute("dur", flow.duration);
+                animateMotion.setAttribute("begin", flow.delay);
+                animateMotion.setAttribute("repeatCount", "indefinite");
+                animateMotion.setAttribute("path", pathData);
+                particle.appendChild(animateMotion);
+                overlay.appendChild(particle);
+            });
+
+            HUBS.forEach((hub) => {
+                const point = getPoint(hub);
+                if (hub.id === "tokyo" || hub.id === "silicon-valley") {
+                    const pulseA = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                    pulseA.setAttribute("class", "hub-pulse");
+                    pulseA.setAttribute("cx", point.x);
+                    pulseA.setAttribute("cy", point.y);
+                    pulseA.setAttribute("r", hub.radius + 6);
+                    overlay.appendChild(pulseA);
+
+                    const pulseB = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                    pulseB.setAttribute("class", "hub-pulse alt");
+                    pulseB.setAttribute("cx", point.x);
+                    pulseB.setAttribute("cy", point.y);
+                    pulseB.setAttribute("r", hub.radius + 10);
+                    overlay.appendChild(pulseB);
+                }
+
+                const node = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                node.setAttribute("class", "hub-point");
+                node.setAttribute("cx", point.x);
+                node.setAttribute("cy", point.y);
+                node.setAttribute("r", hub.radius);
+                node.setAttribute("fill", hub.color);
+                node.setAttribute("style", `color:${hub.color};`);
+                overlay.appendChild(node);
+
+                if (hub.showLabel !== false) {
+                    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+                    label.setAttribute("class", "hub-label");
+                    label.setAttribute("x", point.x + hub.labelDx);
+                    label.setAttribute("y", point.y + hub.labelDy);
+                    label.textContent = hub.name;
+                    overlay.appendChild(label);
+                }
+            });
+        }
+
+        function initMap() {
+            map = L.map(mapElement, {
+                zoomControl: false,
+                attributionControl: false,
+                dragging: false,
+                scrollWheelZoom: false,
+                doubleClickZoom: false,
+                boxZoom: false,
+                keyboard: false,
+                touchZoom: false,
+                tap: false,
+                zoomSnap: 0.25,
+                zoomDelta: 0.25
+            });
+
+            L.tileLayer("https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png", {
+                maxZoom: 20
+            }).addTo(map);
+
+            map.setView([24, 154], 1.55, { animate: false });
+            map.whenReady(renderSummary);
+            map.on("moveend zoomend resize", renderSummary);
+            setTimeout(() => map.invalidateSize(false), 80);
+        }
+
+        initMap();
+        window.addEventListener("resize", renderSummary);
+    </script>
+</body>
+</html>

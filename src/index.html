@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Market Particle Flow</title>
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""
+    >
+    <style>
+        :root {
+            --bg: #000000;
+            --panel: rgba(7, 18, 29, 0.68);
+            --panel-strong: rgba(10, 24, 39, 0.9);
+            --line: rgba(255, 255, 255, 0.12);
+            --text: #eff9ff;
+            --muted: #8faabd;
+            --cyan: #58e4ff;
+            --green: #7cf18f;
+            --amber: #ffcb66;
+            --rose: #ff6b8f;
+            --violet: #ba8cff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            min-height: 100%;
+            background: var(--bg);
+            color: var(--text);
+            overflow: hidden;
+            font-family: "Avenir Next Condensed", "Arial Narrow", "Trebuchet MS", sans-serif;
+        }
+
+        body {
+            display: grid;
+            place-items: center;
+            background:
+                radial-gradient(circle at 16% 16%, rgba(88, 228, 255, 0.14), transparent 28%),
+                radial-gradient(circle at 84% 18%, rgba(124, 241, 143, 0.1), transparent 24%),
+                radial-gradient(circle at 52% 84%, rgba(255, 107, 143, 0.1), transparent 28%),
+                #000000;
+        }
+
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(88, 228, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(88, 228, 255, 0.05) 1px, transparent 1px);
+            background-size: 42px 42px;
+            mask-image: radial-gradient(circle at center, black 36%, transparent 88%);
+            pointer-events: none;
+        }
+
+        .shell {
+            position: relative;
+            width: min(100vw, calc(100vh * 9 / 16));
+            height: min(100vh, calc(100vw * 16 / 9));
+            aspect-ratio: 9 / 16;
+            overflow: hidden;
+            background:
+                linear-gradient(180deg, rgba(4, 8, 14, 0.9), rgba(0, 0, 0, 0.96)),
+                #000000;
+        }
+
+        .shell::before,
+        .shell::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+        }
+
+        .shell::before {
+            background:
+                radial-gradient(circle at 30% 22%, rgba(88, 228, 255, 0.12), transparent 24%),
+                radial-gradient(circle at 72% 34%, rgba(255, 203, 102, 0.08), transparent 24%),
+                radial-gradient(circle at 50% 78%, rgba(124, 241, 143, 0.08), transparent 28%);
+            filter: blur(18px);
+        }
+
+        .shell::after {
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 18%),
+                linear-gradient(0deg, rgba(255, 255, 255, 0.03), transparent 18%);
+            opacity: 0.5;
+        }
+
+        #map {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+        }
+
+        .leaflet-container {
+            background: #02060b;
+            font-family: "Avenir Next Condensed", "Arial Narrow", "Trebuchet MS", sans-serif;
+        }
+
+        #flowCanvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            z-index: 1;
+        }
+
+        .topbar,
+        .legend,
+        .timeline-hud {
+            position: absolute;
+            z-index: 2;
+            background: var(--panel);
+            border: 1px solid var(--line);
+            backdrop-filter: blur(14px);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+        }
+
+        .topbar {
+            top: 18px;
+            left: 18px;
+            right: 18px;
+            padding: 16px 18px 14px;
+            border-radius: 22px;
+            display: grid;
+            gap: 12px;
+        }
+
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--cyan);
+            letter-spacing: 0.22em;
+            text-transform: uppercase;
+            font-size: 0.72rem;
+        }
+
+        .eyebrow::before {
+            content: "";
+            width: 36px;
+            height: 1px;
+            background: linear-gradient(90deg, rgba(88, 228, 255, 0), rgba(88, 228, 255, 1));
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(1.8rem, 5vw, 2.5rem);
+            letter-spacing: 0.06em;
+            line-height: 0.95;
+            text-transform: uppercase;
+            text-shadow: 0 0 18px rgba(88, 228, 255, 0.38);
+        }
+
+        .headline-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            gap: 12px;
+        }
+
+        .headline-copy {
+            max-width: 70%;
+        }
+
+        .quarter-stat {
+            text-align: right;
+            flex-shrink: 0;
+        }
+
+        .quarter-stat .value {
+            display: block;
+            font-size: 1.95rem;
+            font-weight: 700;
+            color: var(--amber);
+            text-shadow: 0 0 18px rgba(255, 203, 102, 0.28);
+        }
+
+        .quarter-stat .label {
+            color: var(--muted);
+            font-size: 0.78rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+        }
+
+        .legend {
+            left: 18px;
+            right: 18px;
+            bottom: 144px;
+            border-radius: 18px;
+            padding: 12px 14px;
+        }
+
+        .timeline-hud {
+            top: 160px;
+            left: 18px;
+            right: 18px;
+            padding: 10px 12px 12px;
+            border-radius: 18px;
+            display: grid;
+            gap: 9px;
+        }
+
+        .timeline-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 12px;
+        }
+
+        .timeline-date {
+            color: #f5fbff;
+            font-size: 1.06rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+        }
+
+        .timeline-tag {
+            color: var(--muted);
+            font-size: 0.66rem;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+        }
+
+        .timeline-track {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 6px;
+        }
+
+        .timeline-segment {
+            height: 7px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+            position: relative;
+        }
+
+        .timeline-segment::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            transform: scaleX(0);
+            transform-origin: left center;
+            background: linear-gradient(90deg, rgba(88, 228, 255, 0.75), rgba(255, 203, 102, 0.95));
+            transition: transform 180ms ease;
+            box-shadow: 0 0 16px rgba(88, 228, 255, 0.28);
+        }
+
+        .timeline-segment.active::after {
+            transform: scaleX(1);
+        }
+
+        .timeline-story {
+            color: #eef8ff;
+            font-size: 0.92rem;
+            line-height: 1.5;
+        }
+
+        .map-attribution {
+            position: absolute;
+            right: 18px;
+            bottom: 8px;
+            z-index: 2;
+            padding: 6px 8px;
+            border-radius: 10px;
+            background: rgba(4, 14, 22, 0.76);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: rgba(222, 236, 245, 0.72);
+            font-size: 0.64rem;
+            line-height: 1.35;
+            backdrop-filter: blur(12px);
+        }
+
+        .map-attribution a {
+            color: rgba(222, 236, 245, 0.86);
+            text-decoration: none;
+        }
+
+        .panel-title {
+            margin: 0 0 10px;
+            color: var(--muted);
+            font-size: 0.72rem;
+            letter-spacing: 0.18em;
+            text-transform: uppercase;
+        }
+
+        .legend-item,
+        .flow-note {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #edf7fb;
+            font-size: 0.84rem;
+            line-height: 1.35;
+        }
+
+        .legend-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px 14px;
+        }
+
+        .swatch,
+        .flow-sample {
+            flex-shrink: 0;
+        }
+
+        .swatch {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            box-shadow: 0 0 12px currentColor;
+        }
+
+        .flow-notes {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 18px;
+        }
+
+        .flow-sample {
+            width: 38px;
+            height: 2px;
+            border-radius: 999px;
+        }
+
+        .tooltip {
+            position: absolute;
+            z-index: 4;
+            pointer-events: none;
+            max-width: 220px;
+            padding: 10px 12px;
+            border-radius: 14px;
+            background: rgba(5, 16, 28, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+            opacity: 0;
+            transform: translateY(6px);
+            transition: opacity 120ms ease, transform 120ms ease;
+        }
+
+        .tooltip.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .tooltip strong {
+            display: block;
+            margin-bottom: 3px;
+            font-size: 0.88rem;
+        }
+
+        .tooltip div {
+            color: #d7ebf4;
+            font-size: 0.76rem;
+            line-height: 1.4;
+        }
+
+        .hud-note {
+            position: absolute;
+            right: 18px;
+            top: 18px;
+            z-index: 2;
+            transform: translateY(-130%);
+        }
+
+        .flash {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            background: radial-gradient(circle at center, rgba(255, 255, 255, 0.24), transparent 42%);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        @media (max-width: 560px) {
+            .topbar {
+                top: 12px;
+                left: 12px;
+                right: 12px;
+                padding: 14px;
+            }
+
+            .legend,
+            .timeline-hud {
+                border-radius: 16px;
+            }
+
+            .legend {
+                left: 12px;
+                right: 12px;
+                bottom: 124px;
+            }
+
+            .timeline-hud {
+                top: 150px;
+                left: 12px;
+                right: 12px;
+            }
+
+            .headline-row {
+                align-items: flex-start;
+            }
+
+            .headline-copy {
+                max-width: none;
+            }
+
+            .legend-list,
+            .flow-notes {
+                gap: 8px 12px;
+            }
+
+            .quarter-stat .value {
+                font-size: 1.6rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="shell" id="shell">
+        <div id="map" aria-hidden="true"></div>
+        <canvas id="flowCanvas" aria-label="IT job market particle flow visualization"></canvas>
+        <div class="flash" id="flash"></div>
+
+        <section class="topbar">
+            <div class="eyebrow">Talent Mobility Scanner</div>
+            <div class="headline-row">
+                <div class="headline-copy">
+                    <h1>Job Market<br>Particle Flow</h1>
+                </div>
+                <div class="quarter-stat">
+                    <span class="value" id="heroTotal">0</span>
+                    <span class="label">active movers</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="legend">
+            <div class="panel-title">Industry Map</div>
+            <div class="legend-list" id="legendList"></div>
+            <div class="flow-notes">
+                <div class="flow-note"><span class="flow-sample" style="background: linear-gradient(90deg, rgba(123,220,255,0.08), rgba(123,220,255,0.95));"></span><span>Flow path</span></div>
+                <div class="flow-note"><span class="flow-sample" style="background: linear-gradient(90deg, rgba(255,255,255,0.06), rgba(255,255,255,0.95));"></span><span>Industry particles</span></div>
+            </div>
+        </section>
+
+        <section class="timeline-hud">
+            <div class="timeline-head">
+                <span class="timeline-date" id="mapDate">2024.01</span>
+                <span class="timeline-tag">Talent Shift</span>
+            </div>
+            <div class="timeline-track" id="timelineTrack"></div>
+            <div class="timeline-story" id="timelineStory"></div>
+        </section>
+
+        <div class="map-attribution">
+            © <a href="https://stadiamaps.com/" target="_blank" rel="noreferrer">Stadia Maps</a>
+            © <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
+            © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+        </div>
+
+        <div class="tooltip" id="tooltip"></div>
+    </div>
+
+    <script
+        src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+        crossorigin=""
+    ></script>
+    <script>
+        const BASE_HUBS = [
+            {
+                id: "silicon-valley",
+                name: "Silicon Valley",
+                region: "US / Global Frontier",
+                lat: 37.3875,
+                lng: -122.0575,
+                labelDx: -88,
+                labelDy: -4,
+                showStats: true,
+                openings: 8600,
+                salary: "$212k",
+                companies: ["OpenAI", "Anthropic", "NVIDIA", "Databricks"],
+                glow: "#58e4ff"
+            },
+            {
+                id: "tokyo",
+                name: "Tokyo",
+                region: "Japan / Mega Hub",
+                lat: 35.6762,
+                lng: 139.6503,
+                labelDx: 10,
+                labelDy: -18,
+                showStats: true,
+                openings: 12400,
+                salary: "JPY 9.2M",
+                companies: ["Mercari", "Rakuten", "LINE Yahoo", "Preferred Networks"],
+                glow: "#ffc857"
+            },
+            {
+                id: "nagoya",
+                name: "Nagoya",
+                region: "Japan / Manufacturing Tech",
+                lat: 35.1815,
+                lng: 136.9066,
+                labelDx: 34,
+                labelDy: 10,
+                leader: true,
+                showStats: false,
+                openings: 4300,
+                salary: "JPY 7.4M",
+                companies: ["Denso", "Toyota Systems", "Aisin", "Tier IV"],
+                glow: "#8af47b"
+            },
+            {
+                id: "osaka",
+                name: "Osaka",
+                region: "Japan / Product + SaaS",
+                lat: 34.6937,
+                lng: 135.5023,
+                labelDx: 34,
+                labelDy: 30,
+                leader: true,
+                showStats: false,
+                openings: 5200,
+                salary: "JPY 7.9M",
+                companies: ["SmartHR West", "MonotaRO", "Sky", "Panasonic Connect"],
+                glow: "#7cf18f"
+            },
+            {
+                id: "fukuoka",
+                name: "Fukuoka",
+                region: "Japan / Startup Gateway",
+                lat: 33.5902,
+                lng: 130.4017,
+                labelDx: 26,
+                labelDy: 44,
+                leader: true,
+                showStats: false,
+                openings: 3600,
+                salary: "JPY 6.8M",
+                companies: ["LINE Fukuoka", "GMO Pepabo", "QTnet", "Yoka Labs"],
+                glow: "#58e4ff"
+            },
+            {
+                id: "sapporo",
+                name: "Sapporo",
+                region: "Japan / Remote Talent",
+                lat: 43.0618,
+                lng: 141.3545,
+                labelDx: -4,
+                labelDy: -20,
+                showStats: false,
+                openings: 2500,
+                salary: "JPY 6.2M",
+                companies: ["Classmethod", "Hokkaido Digital", "Nulab North", "SHIFT Sapporo"],
+                glow: "#ba8cff"
+            },
+            {
+                id: "singapore",
+                name: "Singapore",
+                region: "SEA / APAC HQ",
+                lat: 1.3521,
+                lng: 103.8198,
+                labelDx: 16,
+                labelDy: -2,
+                showStats: true,
+                openings: 6700,
+                salary: "SGD 132k",
+                companies: ["Grab", "Sea", "ByteDance", "Google APAC"],
+                glow: "#ffcb66"
+            },
+            {
+                id: "dhaka",
+                name: "Dhaka",
+                region: "Bangladesh / Offshore Talent",
+                lat: 23.8103,
+                lng: 90.4125,
+                labelDx: 16,
+                labelDy: -2,
+                showStats: true,
+                openings: 3900,
+                salary: "$31k",
+                companies: ["Brain Station 23", "BJIT", "Pathao", "TigerIT"],
+                glow: "#ff6b8f"
+            }
+        ];
+
+        const INDUSTRIES = [
+            { id: "ai", label: "AI / ML", color: "#58e4ff" },
+            { id: "frontend", label: "Frontend", color: "#7cf18f" },
+            { id: "platform", label: "Platform", color: "#ffcb66" },
+            { id: "security", label: "Security", color: "#ff6b8f" },
+            { id: "data", label: "Data", color: "#ba8cff" }
+        ];
+
+        const QUARTERS = [
+            {
+                id: "2024-Q1",
+                label: "2024 Q1",
+                displayDate: "2024.01",
+                story: "国内では東京一極が続く一方、AI人材は海外ハブへの流出も目立ち始める。",
+                flows: [
+                    { from: "fukuoka", to: "tokyo", industry: "ai", volume: 420, role: "ML Engineer" },
+                    { from: "osaka", to: "tokyo", industry: "platform", volume: 360, role: "Backend Platform" },
+                    { from: "nagoya", to: "tokyo", industry: "data", volume: 220, role: "Data Engineer" },
+                    { from: "sapporo", to: "tokyo", industry: "frontend", volume: 160, role: "Frontend Engineer" },
+                    { from: "tokyo", to: "silicon-valley", industry: "ai", volume: 270, role: "Applied AI" },
+                    { from: "tokyo", to: "singapore", industry: "platform", volume: 180, role: "Cloud Infra" },
+                    { from: "dhaka", to: "singapore", industry: "frontend", volume: 320, role: "Product Frontend" },
+                    { from: "dhaka", to: "tokyo", industry: "security", volume: 150, role: "AppSec" },
+                    { from: "singapore", to: "tokyo", industry: "data", volume: 120, role: "Data PM" },
+                    { from: "osaka", to: "singapore", industry: "security", volume: 90, role: "Security Analyst" }
+                ]
+            },
+            {
+                id: "2024-Q2",
+                label: "2024 Q2",
+                displayDate: "2024.04",
+                story: "AI採用が急騰。福岡と大阪のシニア層が東京とシリコンバレーへ加速する。",
+                flows: [
+                    { from: "fukuoka", to: "tokyo", industry: "ai", volume: 510, role: "LLM Engineer" },
+                    { from: "osaka", to: "tokyo", industry: "ai", volume: 300, role: "Research Engineer" },
+                    { from: "osaka", to: "tokyo", industry: "platform", volume: 390, role: "Platform Engineer" },
+                    { from: "nagoya", to: "tokyo", industry: "data", volume: 260, role: "Analytics Engineer" },
+                    { from: "tokyo", to: "silicon-valley", industry: "ai", volume: 330, role: "Foundation Model" },
+                    { from: "tokyo", to: "singapore", industry: "security", volume: 140, role: "Cloud Security" },
+                    { from: "dhaka", to: "tokyo", industry: "frontend", volume: 240, role: "Web Product" },
+                    { from: "dhaka", to: "singapore", industry: "data", volume: 190, role: "BI Engineer" },
+                    { from: "singapore", to: "tokyo", industry: "platform", volume: 200, role: "Regional Infra" },
+                    { from: "sapporo", to: "tokyo", industry: "frontend", volume: 180, role: "Design Systems" }
+                ]
+            },
+            {
+                id: "2024-Q3",
+                label: "2024 Q3",
+                displayDate: "2024.07",
+                story: "APAC 本社機能が強まり、シンガポールへの流入が一段深くなる。",
+                flows: [
+                    { from: "tokyo", to: "singapore", industry: "platform", volume: 310, role: "Regional Platform Lead" },
+                    { from: "osaka", to: "singapore", industry: "security", volume: 180, role: "Threat Hunter" },
+                    { from: "dhaka", to: "singapore", industry: "frontend", volume: 360, role: "Growth Frontend" },
+                    { from: "dhaka", to: "tokyo", industry: "data", volume: 210, role: "Data Pipeline" },
+                    { from: "fukuoka", to: "tokyo", industry: "ai", volume: 480, role: "MLOps" },
+                    { from: "nagoya", to: "tokyo", industry: "platform", volume: 240, role: "SRE" },
+                    { from: "tokyo", to: "silicon-valley", industry: "ai", volume: 360, role: "AI Product Lead" },
+                    { from: "sapporo", to: "tokyo", industry: "frontend", volume: 140, role: "UI Engineer" },
+                    { from: "singapore", to: "tokyo", industry: "security", volume: 120, role: "GRC Lead" },
+                    { from: "osaka", to: "tokyo", industry: "frontend", volume: 170, role: "SPA Engineer" }
+                ]
+            },
+            {
+                id: "2024-Q4",
+                label: "2024 Q4",
+                displayDate: "2024.10",
+                story: "年末は国内再編フェーズ。東京の集中は続くが、大阪と名古屋に再投資の兆し。",
+                flows: [
+                    { from: "fukuoka", to: "tokyo", industry: "ai", volume: 430, role: "AI Engineer" },
+                    { from: "osaka", to: "tokyo", industry: "platform", volume: 280, role: "Kubernetes Lead" },
+                    { from: "tokyo", to: "osaka", industry: "frontend", volume: 140, role: "Product Frontend" },
+                    { from: "tokyo", to: "nagoya", industry: "platform", volume: 160, role: "Factory Systems" },
+                    { from: "tokyo", to: "silicon-valley", industry: "ai", volume: 290, role: "AI Infra" },
+                    { from: "dhaka", to: "tokyo", industry: "security", volume: 190, role: "AppSec Engineer" },
+                    { from: "dhaka", to: "singapore", industry: "data", volume: 230, role: "DataOps" },
+                    { from: "singapore", to: "tokyo", industry: "platform", volume: 210, role: "Cloud Architect" },
+                    { from: "sapporo", to: "tokyo", industry: "data", volume: 150, role: "Data Analyst" },
+                    { from: "nagoya", to: "tokyo", industry: "security", volume: 120, role: "Industrial Security" }
+                ]
+            },
+            {
+                id: "2025-Q1",
+                label: "2025 Q1",
+                displayDate: "2025.01",
+                story: "AIとデータ基盤の大型採用が再点火。東京とシリコンバレーの引力が最も強い。",
+                flows: [
+                    { from: "fukuoka", to: "tokyo", industry: "ai", volume: 560, role: "Agent Engineer" },
+                    { from: "osaka", to: "tokyo", industry: "data", volume: 330, role: "Data Platform" },
+                    { from: "nagoya", to: "tokyo", industry: "platform", volume: 260, role: "Cloud Platform" },
+                    { from: "tokyo", to: "silicon-valley", industry: "ai", volume: 410, role: "Agentic AI" },
+                    { from: "tokyo", to: "singapore", industry: "security", volume: 170, role: "Security Lead" },
+                    { from: "dhaka", to: "tokyo", industry: "frontend", volume: 260, role: "Frontend Platform" },
+                    { from: "dhaka", to: "singapore", industry: "data", volume: 250, role: "Data Engineering" },
+                    { from: "singapore", to: "tokyo", industry: "ai", volume: 150, role: "AI PM" },
+                    { from: "sapporo", to: "tokyo", industry: "frontend", volume: 210, role: "Interaction Engineer" },
+                    { from: "osaka", to: "silicon-valley", industry: "ai", volume: 90, role: "AI Research" }
+                ]
+            },
+            {
+                id: "2025-Q2",
+                label: "2025 Q2",
+                displayDate: "2025.04",
+                story: "地方発のAI人材が一気に動く。東京集中と海外流出が同時進行するフェーズ。",
+                flows: [
+                    { from: "fukuoka", to: "tokyo", industry: "ai", volume: 620, role: "LLM Product" },
+                    { from: "osaka", to: "tokyo", industry: "platform", volume: 350, role: "Infra Lead" },
+                    { from: "nagoya", to: "tokyo", industry: "data", volume: 280, role: "Realtime Data" },
+                    { from: "tokyo", to: "silicon-valley", industry: "ai", volume: 450, role: "Foundation Engineer" },
+                    { from: "tokyo", to: "singapore", industry: "platform", volume: 220, role: "APAC Platform" },
+                    { from: "dhaka", to: "tokyo", industry: "security", volume: 210, role: "Product Security" },
+                    { from: "dhaka", to: "singapore", industry: "frontend", volume: 310, role: "Commerce Frontend" },
+                    { from: "singapore", to: "tokyo", industry: "data", volume: 180, role: "Growth Data" },
+                    { from: "sapporo", to: "tokyo", industry: "frontend", volume: 230, role: "Design Systems" },
+                    { from: "osaka", to: "silicon-valley", industry: "ai", volume: 120, role: "Model Optimization" }
+                ]
+            }
+        ];
+
+        const shell = document.getElementById("shell");
+        const mapElement = document.getElementById("map");
+        const canvas = document.getElementById("flowCanvas");
+        const ctx = canvas.getContext("2d");
+        const tooltip = document.getElementById("tooltip");
+        const flash = document.getElementById("flash");
+
+        const heroTotal = document.getElementById("heroTotal");
+        const legendList = document.getElementById("legendList");
+        const mapDate = document.getElementById("mapDate");
+        const timelineTrack = document.getElementById("timelineTrack");
+        const timelineStory = document.getElementById("timelineStory");
+
+        const state = {
+            quarterIndex: 0,
+            activeIndustry: null,
+            selectedHubId: "tokyo",
+            hoveredFlow: null,
+            hoveredHubId: null,
+            pointer: { x: 0, y: 0, inside: false },
+            viewport: { width: 0, height: 0 },
+            particles: [],
+            bursts: [],
+            arrivalFlash: 0,
+            visibleCurves: [],
+            spawnCarry: 0,
+            autoplayAt: performance.now()
+        };
+
+        let lastFrame = performance.now();
+        let map;
+
+        function formatNumber(value) {
+            return new Intl.NumberFormat("en-US").format(Math.round(value));
+        }
+
+        function formatSigned(value) {
+            const rounded = Math.round(value);
+            return `${rounded > 0 ? "+" : ""}${formatNumber(rounded)}`;
+        }
+
+        function clamp(value, min, max) {
+            return Math.max(min, Math.min(max, value));
+        }
+
+        function getHubMap() {
+            return new Map(BASE_HUBS.map((hub) => [hub.id, hub]));
+        }
+
+        function getCurrentQuarter() {
+            return QUARTERS[state.quarterIndex];
+        }
+
+        function getFilteredFlows() {
+            const quarter = getCurrentQuarter();
+            if (!state.activeIndustry) {
+                return quarter.flows;
+            }
+            return quarter.flows.filter((flow) => flow.industry === state.activeIndustry);
+        }
+
+        function aggregateQuarter(flows) {
+            const map = new Map(BASE_HUBS.map((hub) => [hub.id, {
+                inflow: 0,
+                outflow: 0,
+                hub
+            }]));
+
+            flows.forEach((flow) => {
+                map.get(flow.from).outflow += flow.volume;
+                map.get(flow.to).inflow += flow.volume;
+            });
+
+            return map;
+        }
+
+        function getHubDynamic(hubId, aggregate) {
+            const entry = aggregate.get(hubId);
+            const hub = entry.hub;
+            const concentration = entry.inflow - entry.outflow;
+            const openings = Math.max(800, Math.round(hub.openings + concentration * 2.1));
+            return {
+                ...hub,
+                inflow: entry.inflow,
+                outflow: entry.outflow,
+                net: concentration,
+                openings
+            };
+        }
+
+        function wrapXToTarget(x, targetX) {
+            const worldBounds = map.getPixelWorldBounds();
+            const worldWidth = worldBounds ? worldBounds.getSize().x : state.viewport.width;
+            const candidates = [x - worldWidth, x, x + worldWidth];
+            return candidates.reduce((best, candidate) =>
+                Math.abs(candidate - targetX) < Math.abs(best - targetX) ? candidate : best
+            );
+        }
+
+        function getHubPoint(hub, targetX = state.viewport.width * 0.5) {
+            const point = map.latLngToContainerPoint([hub.lat, hub.lng]);
+            return {
+                x: wrapXToTarget(point.x, targetX),
+                y: point.y
+            };
+        }
+
+        function getFlowEmphasis(flow, from, to, distance) {
+            const fromJapan = from.region.startsWith("Japan");
+            const toJapan = to.region.startsWith("Japan");
+            const isDomesticJapan = fromJapan && toJapan;
+            const touchesTokyo = flow.from === "tokyo" || flow.to === "tokyo";
+            const touchesSiliconValley = flow.from === "silicon-valley" || flow.to === "silicon-valley";
+
+            if (isDomesticJapan) {
+                return {
+                    line: 0.76,
+                    particles: distance < 90 ? 0.38 : 0.5,
+                    glow: 0.58,
+                    trail: 0.7
+                };
+            }
+
+            if (touchesSiliconValley) {
+                return {
+                    line: 1.2,
+                    particles: 0.9,
+                    glow: 1.06,
+                    trail: 1.04
+                };
+            }
+
+            if (touchesTokyo) {
+                return {
+                    line: 1.04,
+                    particles: 0.78,
+                    glow: 0.88,
+                    trail: 0.92
+                };
+            }
+
+            return {
+                line: 0.92,
+                particles: 0.72,
+                glow: 0.82,
+                trail: 0.88
+            };
+        }
+
+        function buildCurve(flow, hubMap) {
+            const from = hubMap.get(flow.from);
+            const to = hubMap.get(flow.to);
+            const start = getHubPoint(from);
+            const end = getHubPoint(to, start.x);
+            const dx = end.x - start.x;
+            const dy = end.y - start.y;
+            const distance = Math.hypot(dx, dy);
+            const normal = distance === 0 ? { x: 0, y: -1 } : { x: -dy / distance, y: dx / distance };
+            const bend = clamp(distance * 0.22, 40, 160) * (dx >= 0 ? -1 : 1);
+            const control = {
+                x: start.x + dx * 0.5 + normal.x * bend,
+                y: start.y + dy * 0.5 + normal.y * bend - Math.abs(dy) * 0.08
+            };
+            return {
+                start,
+                control,
+                end,
+                flow,
+                distance,
+                emphasis: getFlowEmphasis(flow, from, to, distance)
+            };
+        }
+
+        function sampleQuadratic(curve, t) {
+            const mt = 1 - t;
+            return {
+                x: mt * mt * curve.start.x + 2 * mt * t * curve.control.x + t * t * curve.end.x,
+                y: mt * mt * curve.start.y + 2 * mt * t * curve.control.y + t * t * curve.end.y
+            };
+        }
+
+        function drawBackground(width, height) {
+            ctx.clearRect(0, 0, width, height);
+            ctx.save();
+            const vignette = ctx.createRadialGradient(
+                width * 0.5,
+                height * 0.44,
+                Math.min(width, height) * 0.12,
+                width * 0.5,
+                height * 0.5,
+                Math.max(width, height) * 0.72
+            );
+            vignette.addColorStop(0, "rgba(0,0,0,0)");
+            vignette.addColorStop(1, "rgba(0,0,0,0.42)");
+            ctx.fillStyle = vignette;
+            ctx.fillRect(0, 0, width, height);
+            ctx.restore();
+        }
+
+        function drawFlowCurve(curve, alpha) {
+            const lineWidth = clamp(curve.flow.volume / 85, 2, 7) * curve.emphasis.line;
+            const flowLineColor = `rgba(123, 220, 255, ${0.24 + alpha * 0.38})`;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(curve.start.x, curve.start.y);
+            ctx.quadraticCurveTo(curve.control.x, curve.control.y, curve.end.x, curve.end.y);
+            ctx.lineWidth = lineWidth + 7;
+            ctx.strokeStyle = "rgba(255,255,255,0.03)";
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(curve.start.x, curve.start.y);
+            ctx.quadraticCurveTo(curve.control.x, curve.control.y, curve.end.x, curve.end.y);
+            ctx.lineWidth = lineWidth;
+            ctx.strokeStyle = flowLineColor;
+            ctx.shadowColor = "rgba(123, 220, 255, 0.55)";
+            ctx.shadowBlur = 16;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(curve.start.x, curve.start.y);
+            ctx.quadraticCurveTo(curve.control.x, curve.control.y, curve.end.x, curve.end.y);
+            ctx.lineWidth = Math.max(1, lineWidth - 1.4);
+            ctx.strokeStyle = "rgba(255,255,255,0.28)";
+            ctx.setLineDash([10, 12]);
+            ctx.lineDashOffset = -(performance.now() / 36) % 22;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawHub(hub, aggregate, hovered) {
+            const dynamic = getHubDynamic(hub.id, aggregate);
+            const isJapanHub = hub.region.startsWith("Japan");
+            const isAnchorHub = hub.id === "tokyo" || hub.id === "silicon-valley";
+            const baseRadius = clamp(dynamic.openings / 1100, 8, 20) * (isJapanHub ? 0.58 : 0.78) * (isAnchorHub ? 1.08 : 1);
+            const pulse = 1 + Math.sin(performance.now() / 420 + dynamic.inflow * 0.01) * 0.06;
+            const radius = baseRadius * pulse;
+            const point = getHubPoint(hub);
+            const x = point.x;
+            const y = point.y;
+            const labelX = x + (hub.labelDx ?? (radius + 10));
+            const labelY = y + (hub.labelDy ?? -2);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x, y, radius * (isJapanHub ? 1.42 : 1.72), 0, Math.PI * 2);
+            const glow = ctx.createRadialGradient(x, y, radius * 0.28, x, y, radius * (isJapanHub ? 1.42 : 1.72));
+            glow.addColorStop(0, `${hub.glow}${isAnchorHub ? "3a" : isJapanHub ? "22" : "33"}`);
+            glow.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = glow;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = hub.glow;
+            ctx.shadowColor = hub.glow;
+            ctx.shadowBlur = hovered || state.selectedHubId === hub.id
+                ? (isJapanHub ? 14 : 20)
+                : (isAnchorHub ? (isJapanHub ? 9 : 14) : (isJapanHub ? 6 : 12));
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(x, y, radius * 0.42, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255,255,255,0.95)";
+            ctx.fill();
+
+            if (hub.leader) {
+                const directionX = labelX >= x ? 1 : -1;
+                const directionY = labelY >= y ? 1 : -1;
+                const anchorX = x + directionX * (radius + 2);
+                const anchorY = y + directionY * Math.min(radius * 0.4, 3);
+                const elbowX = x + (labelX - x) * 0.45;
+                const elbowY = y + (labelY - y) * 0.45;
+                const lineEndX = labelX - 8;
+                const lineEndY = labelY;
+                ctx.beginPath();
+                ctx.moveTo(anchorX, anchorY);
+                ctx.lineTo(elbowX, elbowY);
+                ctx.lineTo(lineEndX, lineEndY);
+                ctx.strokeStyle = "rgba(222, 235, 245, 0.5)";
+                ctx.lineWidth = 1.15;
+                ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+                ctx.shadowBlur = 6;
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = isAnchorHub ? "rgba(245,252,255,0.96)" : "rgba(239,249,255,0.86)";
+            ctx.font = "600 17px 'Avenir Next Condensed', 'Arial Narrow', sans-serif";
+            ctx.textBaseline = "middle";
+            ctx.shadowColor = "rgba(0,0,0,0.85)";
+            ctx.shadowBlur = 12;
+            ctx.strokeStyle = "rgba(0,0,0,0.65)";
+            ctx.lineWidth = 4;
+            ctx.strokeText(hub.name, labelX, labelY);
+            ctx.fillText(hub.name, labelX, labelY);
+
+            if (hub.showStats !== false) {
+                ctx.fillStyle = "rgba(143,170,189,0.82)";
+                ctx.font = "400 12px 'Avenir Next Condensed', 'Arial Narrow', sans-serif";
+                ctx.lineWidth = 3;
+                ctx.strokeText(`${formatNumber(dynamic.openings)} openings`, labelX, labelY + 16);
+                ctx.fillText(`${formatNumber(dynamic.openings)} openings`, labelX, labelY + 16);
+            }
+            ctx.restore();
+        }
+
+        function spawnParticle(curves) {
+            if (!curves.length) {
+                return;
+            }
+            const totalVolume = curves.reduce((sum, curve) => sum + curve.flow.volume, 0);
+            const pick = Math.random() * totalVolume;
+            let cursor = 0;
+            let selected = curves[0];
+            for (const curve of curves) {
+                cursor += curve.flow.volume;
+                if (pick <= cursor) {
+                    selected = curve;
+                    break;
+                }
+            }
+            const industry = INDUSTRIES.find((item) => item.id === selected.flow.industry);
+            const baseCount = 1 + Math.floor(selected.flow.volume / 230);
+            const count = Math.max(1, Math.round(baseCount * selected.emphasis.particles));
+            for (let i = 0; i < count; i += 1) {
+                state.particles.push({
+                    curve: selected,
+                    t: Math.random() * 0.05,
+                    speed: 0.22 + selected.flow.volume / 1700 + Math.random() * 0.14,
+                    radius: (1.6 + Math.random() * 2.8) * selected.emphasis.glow,
+                    color: industry.color,
+                    trail: (0.05 + Math.random() * 0.04) * selected.emphasis.trail,
+                    intensity: selected.emphasis.glow
+                });
+            }
+        }
+
+        function spawnBurst(x, y, color, power) {
+            state.bursts.push({
+                x,
+                y,
+                color,
+                life: 0.72,
+                power: Math.max(0.45, power * 0.48)
+            });
+            if (power > 1.35) {
+                state.arrivalFlash = Math.min(1, state.arrivalFlash + power * 0.028);
+            }
+        }
+
+        function updateParticles(dt) {
+            const visibleCurves = state.visibleCurves;
+            const totalVolume = visibleCurves.reduce((sum, curve) => sum + curve.flow.volume, 0);
+            const spawnRate = totalVolume / 420;
+            state.spawnCarry += dt * spawnRate;
+            while (state.spawnCarry >= 1) {
+                spawnParticle(visibleCurves);
+                state.spawnCarry -= 1;
+            }
+
+            const survivors = [];
+            state.particles.forEach((particle) => {
+                particle.t += dt * particle.speed;
+                if (particle.t >= 1) {
+                    const end = particle.curve.end;
+                    spawnBurst(end.x, end.y, particle.color, particle.curve.flow.volume / 250);
+                    return;
+                }
+                survivors.push(particle);
+            });
+            state.particles = survivors;
+
+            state.bursts = state.bursts.filter((burst) => {
+                burst.life -= dt;
+                return burst.life > 0;
+            });
+            state.arrivalFlash = Math.max(0, state.arrivalFlash - dt * 2.2);
+            flash.style.opacity = String(state.arrivalFlash * 0.22);
+        }
+
+        function drawParticles() {
+            ctx.save();
+            ctx.globalCompositeOperation = "lighter";
+            state.particles.forEach((particle) => {
+                const point = sampleQuadratic(particle.curve, particle.t);
+                const tail = sampleQuadratic(particle.curve, Math.max(0, particle.t - particle.trail));
+                const tailFar = sampleQuadratic(particle.curve, Math.max(0, particle.t - particle.trail * 1.9));
+                const intensity = particle.intensity ?? 1;
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(tailFar.x, tailFar.y);
+                ctx.lineTo(tail.x, tail.y);
+                ctx.strokeStyle = particle.color;
+                ctx.lineWidth = particle.radius * (1.9 + intensity * 0.4);
+                ctx.lineCap = "round";
+                ctx.shadowColor = particle.color;
+                ctx.shadowBlur = 14 + intensity * 8;
+                ctx.globalAlpha = 0.1 + intensity * 0.08;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(tail.x, tail.y);
+                ctx.lineTo(point.x, point.y);
+                ctx.strokeStyle = particle.color;
+                ctx.lineWidth = particle.radius * (1.45 + intensity * 0.35);
+                ctx.lineCap = "round";
+                ctx.shadowColor = particle.color;
+                ctx.shadowBlur = 10 + intensity * 8;
+                ctx.globalAlpha = 0.42 + intensity * 0.24;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, particle.radius * 1.15, 0, Math.PI * 2);
+                ctx.fillStyle = "#ffffff";
+                ctx.globalAlpha = 0.95;
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, particle.radius * (2.4 + intensity * 0.8), 0, Math.PI * 2);
+                const glow = ctx.createRadialGradient(
+                    point.x,
+                    point.y,
+                    0,
+                    point.x,
+                    point.y,
+                    particle.radius * (2.4 + intensity * 0.8)
+                );
+                glow.addColorStop(0, `${particle.color}aa`);
+                glow.addColorStop(1, "rgba(0,0,0,0)");
+                ctx.fillStyle = glow;
+                ctx.globalAlpha = 0.48 + intensity * 0.28;
+                ctx.fill();
+                ctx.restore();
+            });
+            ctx.restore();
+        }
+
+        function drawBursts() {
+            state.bursts.forEach((burst) => {
+                const alpha = clamp(burst.life / 0.72, 0, 1);
+                ctx.save();
+                ctx.globalCompositeOperation = "lighter";
+                ctx.translate(burst.x, burst.y);
+                for (let i = 0; i < 16; i += 1) {
+                    const angle = (Math.PI * 2 * i) / 16;
+                    const distance = (1 - alpha) * 24 * burst.power;
+                    const x = Math.cos(angle) * distance;
+                    const y = Math.sin(angle) * distance;
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(x, y);
+                    ctx.strokeStyle = burst.color;
+                    ctx.lineWidth = 1.5;
+                    ctx.globalAlpha = alpha * 0.28;
+                    ctx.shadowColor = burst.color;
+                    ctx.shadowBlur = 6;
+                    ctx.stroke();
+                }
+                ctx.beginPath();
+                ctx.arc(0, 0, (1 - alpha) * 12 * burst.power, 0, Math.PI * 2);
+                ctx.strokeStyle = "rgba(88,228,255,0.45)";
+                ctx.lineWidth = 1.2;
+                ctx.globalAlpha = alpha * 0.16;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, (1 - alpha) * 6 * burst.power, 0, Math.PI * 2);
+                ctx.fillStyle = burst.color;
+                ctx.globalAlpha = alpha * 0.08;
+                ctx.fill();
+                ctx.restore();
+            });
+        }
+
+        function drawSelectionFocus() {
+            return;
+        }
+
+        function render() {
+            const quarter = getCurrentQuarter();
+            const flows = getFilteredFlows();
+            const aggregate = aggregateQuarter(flows);
+            const hubMap = getHubMap();
+
+            drawBackground(state.viewport.width, state.viewport.height);
+            const curves = flows.map((flow) => buildCurve(flow, hubMap));
+            state.visibleCurves = curves;
+
+            curves.forEach((curve) => {
+                const isHover = state.hoveredFlow === curve.flow;
+                const isRelated = state.selectedHubId && (curve.flow.from === state.selectedHubId || curve.flow.to === state.selectedHubId);
+                drawFlowCurve(curve, isHover ? 1 : isRelated ? 0.92 : 0.68);
+            });
+
+            drawParticles();
+            drawBursts();
+            drawSelectionFocus();
+            BASE_HUBS.forEach((hub) => drawHub(hub, aggregate, state.hoveredHubId === hub.id));
+
+            heroTotal.textContent = formatNumber(flows.reduce((sum, flow) => sum + flow.volume, 0));
+            mapDate.textContent = quarter.displayDate;
+            timelineStory.textContent = quarter.story;
+            Array.from(timelineTrack.children).forEach((segment, index) => {
+                segment.classList.toggle("active", index === state.quarterIndex);
+            });
+        }
+
+        function updatePanels() {
+            return;
+        }
+
+        function rebuildTooltip() {
+            if (state.hoveredFlow) {
+                const industry = INDUSTRIES.find((item) => item.id === state.hoveredFlow.industry);
+                const from = BASE_HUBS.find((hub) => hub.id === state.hoveredFlow.from).name;
+                const to = BASE_HUBS.find((hub) => hub.id === state.hoveredFlow.to).name;
+                tooltip.innerHTML = `
+                    <strong>${from} → ${to}</strong>
+                    <div>${industry.label} / ${state.hoveredFlow.role}</div>
+                    <div>${formatNumber(state.hoveredFlow.volume)} movers in ${getCurrentQuarter().label}</div>
+                `;
+                tooltip.classList.add("visible");
+            } else if (state.hoveredHubId) {
+                const aggregate = aggregateQuarter(getFilteredFlows());
+                const hub = getHubDynamic(state.hoveredHubId, aggregate);
+                tooltip.innerHTML = `
+                    <strong>${hub.name}</strong>
+                    <div>${hub.region}</div>
+                    <div>Net ${formatSigned(hub.net)} / ${formatNumber(hub.openings)} openings</div>
+                `;
+                tooltip.classList.add("visible");
+            } else {
+                tooltip.classList.remove("visible");
+            }
+        }
+
+        function pointerToCanvas(event) {
+            const rect = canvas.getBoundingClientRect();
+            state.pointer.x = (event.clientX - rect.left) * (state.viewport.width / rect.width);
+            state.pointer.y = (event.clientY - rect.top) * (state.viewport.height / rect.height);
+            state.pointer.inside = true;
+            const shellRect = shell.getBoundingClientRect();
+            tooltip.style.left = `${event.clientX - shellRect.left + 16}px`;
+            tooltip.style.top = `${event.clientY - shellRect.top - 18}px`;
+        }
+
+        function findHoverTarget() {
+            state.hoveredFlow = null;
+            state.hoveredHubId = null;
+
+            const aggregate = aggregateQuarter(getFilteredFlows());
+            for (const hub of BASE_HUBS) {
+                const dynamic = getHubDynamic(hub.id, aggregate);
+                const radius = clamp(dynamic.openings / 1100, 8, 20) + 12;
+                const point = getHubPoint(hub);
+                const x = point.x;
+                const y = point.y;
+                if (Math.hypot(state.pointer.x - x, state.pointer.y - y) <= radius) {
+                    state.hoveredHubId = hub.id;
+                    break;
+                }
+            }
+
+            if (state.hoveredHubId) {
+                rebuildTooltip();
+                return;
+            }
+
+            let bestDistance = 16;
+            state.visibleCurves.forEach((curve) => {
+                for (let step = 0.05; step < 0.95; step += 0.05) {
+                    const point = sampleQuadratic(curve, step);
+                    const distance = Math.hypot(state.pointer.x - point.x, state.pointer.y - point.y);
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        state.hoveredFlow = curve.flow;
+                    }
+                }
+            });
+
+            rebuildTooltip();
+        }
+
+        function setQuarter(index) {
+            state.quarterIndex = (index + QUARTERS.length) % QUARTERS.length;
+            state.spawnCarry = 0;
+            updatePanels();
+            state.autoplayAt = performance.now();
+        }
+
+        function resizeCanvas() {
+            const rect = shell.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            state.viewport.width = rect.width;
+            state.viewport.height = rect.height;
+            canvas.width = Math.round(rect.width * dpr);
+            canvas.height = Math.round(rect.height * dpr);
+            canvas.style.width = `${rect.width}px`;
+            canvas.style.height = `${rect.height}px`;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            if (map) {
+                map.invalidateSize(false);
+            }
+        }
+
+        function buildUI() {
+            legendList.innerHTML = INDUSTRIES
+                .map((item) => `<div class="legend-item"><span class="swatch" style="color:${item.color}; background:${item.color};"></span><span>${item.label}</span></div>`)
+                .join("");
+
+            timelineTrack.innerHTML = QUARTERS
+                .map((quarter, index) => `<div class="timeline-segment ${index === state.quarterIndex ? "active" : ""}" data-quarter="${quarter.id}"></div>`)
+                .join("");
+        }
+
+        function buildMap() {
+            map = L.map(mapElement, {
+                zoomControl: false,
+                attributionControl: false,
+                dragging: false,
+                scrollWheelZoom: false,
+                doubleClickZoom: false,
+                boxZoom: false,
+                keyboard: false,
+                touchZoom: false,
+                tap: false,
+                zoomSnap: 0.25,
+                zoomDelta: 0.25
+            });
+
+            L.tileLayer("https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png", {
+                maxZoom: 20
+            }).addTo(map);
+
+            map.setView([29, 168], 2.0, {
+                animate: false
+            });
+        }
+
+        function animationFrame(now) {
+            const dt = Math.min((now - lastFrame) / 1000, 0.033);
+            lastFrame = now;
+            if (now - state.autoplayAt > 5200) {
+                setQuarter(state.quarterIndex + 1);
+            }
+            updateParticles(dt);
+            render();
+            requestAnimationFrame(animationFrame);
+        }
+
+        canvas.addEventListener("pointermove", (event) => {
+            pointerToCanvas(event);
+            findHoverTarget();
+        });
+
+        canvas.addEventListener("pointerleave", () => {
+            state.pointer.inside = false;
+            state.hoveredFlow = null;
+            state.hoveredHubId = null;
+            rebuildTooltip();
+        });
+
+        canvas.addEventListener("click", (event) => {
+            pointerToCanvas(event);
+            findHoverTarget();
+            if (state.hoveredHubId) {
+                state.selectedHubId = state.hoveredHubId;
+                updatePanels();
+            } else if (state.hoveredFlow) {
+                state.selectedHubId = state.hoveredFlow.to;
+                updatePanels();
+            }
+        });
+
+        window.addEventListener("resize", () => {
+            resizeCanvas();
+        });
+
+        buildUI();
+        buildMap();
+        resizeCanvas();
+        updatePanels();
+        requestAnimationFrame(animationFrame);
+    </script>
+</body>
+</html>
